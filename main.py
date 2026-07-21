@@ -1,58 +1,22 @@
 """
 Student Management API
 Built with FastAPI — demonstrates routing, path/query parameters,
-Pydantic validation, and standard REST status codes.
+Pydantic validation, HTTPException error handling, and proper status codes.
+
+Part 2 update: Pydantic models moved to models.py, added a search endpoint.
 """
 
-from enum import Enum
 from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Query, status
-from pydantic import BaseModel, EmailStr, Field
+
+from models import Grade, StudentIn, StudentOut, StudentPatch
 
 app = FastAPI(
     title="Student Management API",
     description="A CRUD API for managing student records.",
-    version="1.0.0",
+    version="1.1.0",
 )
-
-
-# ---------------------------------------------------------------------------
-# Enums & Models
-# ---------------------------------------------------------------------------
-
-class Grade(str, Enum):
-    freshman = "freshman"
-    sophomore = "sophomore"
-    junior = "junior"
-    senior = "senior"
-
-
-class StudentIn(BaseModel):
-    """Fields required to register a new student."""
-    full_name: str = Field(..., min_length=2, max_length=60)
-    age: int = Field(..., ge=15, le=100)
-    email: EmailStr
-    major: str = Field(..., min_length=2, max_length=60)
-    grade: Grade
-
-
-class StudentPatch(BaseModel):
-    """Fields a client may update. Everything optional -> partial updates."""
-    full_name: Optional[str] = Field(None, min_length=2, max_length=60)
-    age: Optional[int] = Field(None, ge=15, le=100)
-    email: Optional[EmailStr] = None
-    major: Optional[str] = Field(None, min_length=2, max_length=60)
-    grade: Optional[Grade] = None
-
-
-class StudentOut(StudentIn):
-    """Full record returned to the client."""
-    student_id: int
-
-    class Config:
-        use_enum_values = True
-
 
 # ---------------------------------------------------------------------------
 # In-memory data store
@@ -98,6 +62,31 @@ def list_students(
     return results
 
 
+@app.get("/students/search", response_model=list[StudentOut], tags=["Students"])
+def search_students(
+    keyword: str = Query(..., min_length=1, description="Text to search for in name, major, or email"),
+):
+    """
+    Search students by a keyword that partially matches their name,
+    major, or email (case-insensitive).
+    Example: /students/search?keyword=comp
+    """
+    keyword_lower = keyword.lower()
+    results = [
+        s for s in roster.values()
+        if keyword_lower in s.full_name.lower()
+        or keyword_lower in s.major.lower()
+        or keyword_lower in s.email.lower()
+    ]
+    return results
+
+
+@app.get("/students/count/total", tags=["Students"])
+def count_students():
+    """Return how many students are currently registered."""
+    return {"total_students": len(roster)}
+
+
 @app.get("/students/{student_id}", response_model=StudentOut, tags=["Students"])
 def get_student(student_id: int):
     """Fetch one student by their ID (path parameter)."""
@@ -136,9 +125,3 @@ def remove_student(student_id: int):
         raise HTTPException(status.HTTP_404_NOT_FOUND, f"No student with id {student_id}")
     del roster[student_id]
     return None
-
-
-@app.get("/students/count/total", tags=["Students"])
-def count_students():
-    """Small extra endpoint: return how many students are currently registered."""
-    return {"total_students": len(roster)}
